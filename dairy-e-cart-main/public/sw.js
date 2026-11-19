@@ -52,7 +52,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin && request.destination !== 'image') return;
 
   // API calls: network-only (never cache API responses)
-  if (url.pathname.startsWith('/api/') || url.hostname.includes('localhost:5000')) {
+  if (url.pathname.startsWith('/api/') || url.port === '5000') {
     return;
   }
 

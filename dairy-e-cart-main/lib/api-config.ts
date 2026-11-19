@@ -1,18 +1,14 @@
-/**
- * Dynamic API URL resolver:
- * - On PC (localhost) -> http://localhost:5000/api
- * - On Phone / LAN (192.168.x.x) -> http://<phone-same-ip>:5000/api
- * - Deployed (Vercel) -> process.env.NEXT_PUBLIC_API_URL
- */
+const LOCAL_API_URL = "http://localhost:5000";
+
+function normalizeApiUrl(url: string): string {
+  const normalized = url.trim().replace(/\/+$/, "");
+  if (!normalized) return `${LOCAL_API_URL}/api`;
+  const origin = normalized.replace(/(?:\/api)+$/i, "");
+  return `${origin}/api`;
+}
+
 export function getApiUrl(): string {
-  if (typeof window !== "undefined") {
-    const host = window.location.hostname;
-    if (host === "localhost" || host === "127.0.0.1") {
-      return "http://localhost:5000/api";
-    }
-    if (/^(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host)) {
-      return `http://${host}:5000/api`;
-    }
-  }
-  return process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+  return normalizeApiUrl(
+    process.env.NEXT_PUBLIC_API_URL || LOCAL_API_URL,
+  );
 }
