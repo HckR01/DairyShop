@@ -1,7 +1,7 @@
 // DairyFresh Service Worker
 // Handles caching, offline fallback, and background sync
 
-const CACHE_NAME = 'dairyfresh-v1';
+const CACHE_NAME = 'padma-dairy-v2';
 const OFFLINE_URL = '/offline';
 
 // Assets to pre-cache on install
@@ -10,8 +10,11 @@ const STATIC_ASSETS = [
   '/offline',
   '/products',
   '/manifest.json',
-  '/icons/icon-192x192.png',
-  '/icons/icon-512x512.png',
+  '/favicon.ico',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/maskable-512.png',
+  '/icons/apple-touch-icon.png',
 ];
 
 // Install event - pre-cache static assets
@@ -106,12 +109,12 @@ self.addEventListener('push', (event) => {
   const data = event.data.json();
   const options = {
     body: data.body || 'You have a new notification from DairyFresh',
-    icon: '/icons/icon-192x192.png',
-    badge: '/icons/icon-72x72.png',
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
     vibrate: [100, 50, 100],
     data: { url: data.url || '/' },
     actions: [
-      { action: 'view', title: 'View', icon: '/icons/icon-72x72.png' },
+      { action: 'view', title: 'View', icon: '/icons/icon-192.png' },
       { action: 'dismiss', title: 'Dismiss' },
     ],
   };
