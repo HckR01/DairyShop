@@ -1,7 +1,7 @@
 // DairyFresh Service Worker
 // Handles caching, offline fallback, and background sync
 
-const CACHE_NAME = 'padma-dairy-v2';
+const CACHE_NAME = 'padma-dairy-v3';
 const OFFLINE_URL = '/offline';
 
 // Assets to pre-cache on install

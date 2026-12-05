@@ -46,9 +46,11 @@ import {
 } from "lucide-react";
 import { useCart, Product } from "@/contexts/cart-context";
 import { useAuth } from "@/contexts/auth-context";
-import { products as fallbackProducts, offers, categories } from "@/lib/products";
+import { products as fallbackProducts, categories } from "@/lib/products";
 import { getApiUrl } from "@/lib/api-config";
 import { toast } from "sonner";
+import { useLiveOffers } from "@/hooks/use-live-offers";
+import { NotificationBell } from "@/components/notification-bell";
 
 type TabId = "home" | "shop" | "sub" | "orders" | "account";
 type CartStep = "cart" | "checkout" | "success";
@@ -107,6 +109,7 @@ export function MobilePwaApp() {
     totalPrice,
   } = useCart();
   const { user, isAuthenticated, login, signup, logout, updateProfile } = useAuth();
+  const { offers } = useLiveOffers();
 
   // Navigation & Sheets
   const [activeTab, setActiveTab] = useState<TabId>("home");
@@ -370,6 +373,7 @@ export function MobilePwaApp() {
   const [paymentMethod, setPaymentMethod] = useState<"upi" | "card" | "cod">("upi");
   const [placingOrder, setPlacingOrder] = useState(false);
   const [lastOrder, setLastOrder] = useState<any>(null);
+  const [offerCode, setOfferCode] = useState("");
   const [checkoutAddr, setCheckoutAddr] = useState({
     name: "",
     phone: "",
@@ -518,8 +522,8 @@ export function MobilePwaApp() {
       if (ordersRes.ok) {
         const orderData = await ordersRes.json();
         setOrders(orderData);
-        if (orderData.length > 0 && !expandedOrderId) {
-          setExpandedOrderId(orderData[0]._id);
+        if (orderData.length > 0) {
+          setExpandedOrderId((current) => current || orderData[0]._id);
         }
       }
       if (subsRes.ok) {
@@ -529,7 +533,7 @@ export function MobilePwaApp() {
       console.error("Failed to fetch user data:", e);
     }
     setLoadingOrders(false);
-  }, [isAuthenticated, expandedOrderId]);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     fetchProducts();
@@ -542,6 +546,21 @@ export function MobilePwaApp() {
       setOrders([]);
       setSubscriptions([]);
     }
+  }, [isAuthenticated, fetchUserData]);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") fetchUserData();
+    };
+    const interval = window.setInterval(refreshIfVisible, 20000);
+    document.addEventListener("visibilitychange", refreshIfVisible);
+
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", refreshIfVisible);
+    };
   }, [isAuthenticated, fetchUserData]);
 
   // Helpers
@@ -573,7 +592,21 @@ export function MobilePwaApp() {
   }, [products]);
 
   const deliveryFee = totalPrice >= 300 || totalPrice === 0 ? 0 : 40;
-  const finalTotal = totalPrice + deliveryFee;
+  const normalizedOfferCode = offerCode.trim().toUpperCase();
+  const selectedOffer = useMemo(
+    () => offers.find((offer) => offer.code === normalizedOfferCode),
+    [offers, normalizedOfferCode],
+  );
+  const offerMeetsMinimum = !selectedOffer || totalPrice >= selectedOffer.minOrderAmount;
+  const discountAmount = selectedOffer && offerMeetsMinimum
+    ? Math.min(
+        selectedOffer.discountType === "percentage"
+          ? Math.round((totalPrice * selectedOffer.discountValue) / 100)
+          : selectedOffer.discountValue,
+        totalPrice,
+      )
+    : 0;
+  const finalTotal = Math.max(0, totalPrice - discountAmount) + deliveryFee;
   const freeDeliveryRemaining = Math.max(0, 300 - totalPrice);
   const freeDeliveryPct = Math.min(100, Math.round((totalPrice / 300) * 100));
   const currentPlanObj = SUB_PLANS.find((p) => p.id === selectedPlan) || SUB_PLANS[0];
@@ -655,6 +688,16 @@ export function MobilePwaApp() {
       return;
     }
 
+    if (normalizedOfferCode && !selectedOffer) {
+      toast.error("That offer code is invalid or is no longer live");
+      return;
+    }
+
+    if (selectedOffer && !offerMeetsMinimum) {
+      toast.error(`This offer needs a minimum order of ₹${selectedOffer.minOrderAmount}`);
+      return;
+    }
+
     setPlacingOrder(true);
     try {
       const res = await fetch(`${getApiUrl()}/orders`, {
@@ -676,6 +719,7 @@ export function MobilePwaApp() {
               : paymentMethod === "upi"
               ? "UPI"
               : "Cash on Delivery",
+          offerCode: normalizedOfferCode || undefined,
         }),
       });
 
@@ -684,6 +728,7 @@ export function MobilePwaApp() {
         setLastOrder(data.order);
         setCartStep("success");
         clearCart();
+        setOfferCode("");
         fetchUserData();
         toast.success("Order placed!");
       } else {
@@ -746,7 +791,8 @@ export function MobilePwaApp() {
 
   const copyCode = (code: string) => {
     navigator.clipboard?.writeText(code);
-    toast.success(`Coupon ${code} copied!`);
+    setOfferCode(code.toUpperCase());
+    toast.success(`Coupon ${code} copied and added for checkout!`);
   };
 
   const getOrderStepIndex = (status: string) => {
@@ -804,6 +850,10 @@ export function MobilePwaApp() {
                 Install
               </button>
             )}
+            <NotificationBell
+              className="size-9 rounded-full bg-white/15 text-white hover:bg-white/25 hover:text-white"
+              iconClassName="h-4.5 w-4.5 text-amber-300"
+            />
             <button
               type="button"
               onClick={openOffersSheet}
@@ -957,9 +1007,13 @@ export function MobilePwaApp() {
               </button>
             </div>
             <div className="flex gap-3 overflow-x-auto pb-1 [&::-webkit-scrollbar]:hidden">
-              {offers.map((offer, idx) => (
+              {offers.length === 0 ? (
+                <div className="w-full rounded-2xl bg-white p-4 text-center text-xs font-semibold text-stone-500 shadow-sm">
+                  No live offers right now. New deals appear automatically.
+                </div>
+              ) : offers.map((offer, idx) => (
                 <div
-                  key={offer.id}
+                  key={offer._id}
                   onClick={() => copyCode(offer.code)}
                   className={`flex w-64 shrink-0 cursor-pointer items-center justify-between rounded-2xl p-3.5 text-white shadow-sm active:scale-[0.98] transition-transform ${
                     idx % 2 === 0
@@ -2257,6 +2311,12 @@ export function MobilePwaApp() {
                         {deliveryFee === 0 ? "FREE" : `₹${deliveryFee}`}
                       </span>
                     </div>
+                    {discountAmount > 0 && (
+                      <div className="flex justify-between text-[#195B3D]">
+                        <span>Offer discount</span>
+                        <span className="font-bold">-₹{discountAmount}</span>
+                      </div>
+                    )}
                     <div className="flex justify-between border-t border-stone-100 pt-2 text-sm font-extrabold text-stone-900">
                       <span>To Pay</span>
                       <span>₹{finalTotal}</span>
@@ -2320,6 +2380,32 @@ export function MobilePwaApp() {
                         className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 text-xs focus:border-[#195B3D] focus:bg-white focus:outline-none"
                       />
                     </div>
+                  </div>
+
+                  <div className="rounded-2xl bg-white p-4 space-y-2">
+                    <label className="text-xs font-extrabold uppercase tracking-wider text-stone-500">
+                      Offer code
+                    </label>
+                    <input
+                      type="text"
+                      value={offerCode}
+                      onChange={(event) => setOfferCode(event.target.value.toUpperCase())}
+                      placeholder="Enter coupon code"
+                      className="w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2 font-mono text-xs uppercase focus:border-[#195B3D] focus:bg-white focus:outline-none"
+                    />
+                    {normalizedOfferCode && !selectedOffer && (
+                      <p className="text-[11px] font-medium text-red-600">This code is not active.</p>
+                    )}
+                    {selectedOffer && !offerMeetsMinimum && (
+                      <p className="text-[11px] font-medium text-red-600">
+                        Minimum order: ₹{selectedOffer.minOrderAmount}
+                      </p>
+                    )}
+                    {selectedOffer && offerMeetsMinimum && (
+                      <p className="text-[11px] font-medium text-[#195B3D]">
+                        Coupon applied — you save ₹{discountAmount}
+                      </p>
+                    )}
                   </div>
 
                   <div className="rounded-2xl bg-white p-4 space-y-2.5">
@@ -2450,17 +2536,19 @@ export function MobilePwaApp() {
               </button>
             </div>
             <div className="space-y-3">
-              {offers.map((offer) => (
+              {offers.length === 0 ? (
+                <p className="rounded-2xl bg-white p-5 text-center text-sm text-stone-500">No live offers right now.</p>
+              ) : offers.map((offer) => (
                 <div
-                  key={offer.id}
+                  key={offer._id}
                   className="flex items-center justify-between rounded-2xl bg-white p-4 shadow-xs ring-1 ring-stone-200/70"
                 >
                   <div className="pr-3">
                     <p className="text-sm font-extrabold text-stone-900">{offer.title}</p>
                     <p className="mt-0.5 text-xs text-stone-500">{offer.description}</p>
-                    {offer.minOrder > 0 && (
+                    {offer.minOrderAmount > 0 && (
                       <p className="mt-1 text-[10px] font-semibold text-amber-600">
-                        Min order ₹{offer.minOrder}
+                        Min order ₹{offer.minOrderAmount}
                       </p>
                     )}
                   </div>

@@ -7,9 +7,10 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { useState, useEffect } from "react"
 import { ProductCard } from "@/components/product-card"
-import { offers, products as fallbackProducts } from "@/lib/products"
+import { products as fallbackProducts } from "@/lib/products"
 import { Product } from "@/contexts/cart-context"
 import { getApiUrl } from "@/lib/api-config"
+import { useLiveOffers } from "@/hooks/use-live-offers"
 
 const features = [
   {
@@ -36,6 +37,7 @@ const features = [
 
 export default function HomePage() {
   const [featuredProducts, setFeaturedProducts] = useState<Product[]>([])
+  const { offers } = useLiveOffers()
   const featuredOffer = offers[0]
 
   useEffect(() => {
@@ -162,30 +164,32 @@ export default function HomePage() {
       </section>
 
       {/* Offer Banner */}
-      <section className="bg-primary py-8 text-primary-foreground sm:py-12">
-        <div className="mx-auto max-w-7xl px-4">
-          <div className="flex flex-col items-center justify-between gap-4 text-center md:flex-row md:text-left">
-            <div>
-              <h2 className="text-xl font-bold sm:text-2xl md:text-3xl">
-                {featuredOffer.title}
-              </h2>
-              <p className="mt-1 text-sm text-primary-foreground/80 sm:text-base">
-                {featuredOffer.description}
-              </p>
-            </div>
-            <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-4">
-              <div className="rounded-lg bg-primary-foreground/20 px-4 py-2">
-                <span className="font-mono text-base font-bold sm:text-lg">
-                  {featuredOffer.code}
-                </span>
+      {featuredOffer && (
+        <section className="bg-primary py-8 text-primary-foreground sm:py-12">
+          <div className="mx-auto max-w-7xl px-4">
+            <div className="flex flex-col items-center justify-between gap-4 text-center md:flex-row md:text-left">
+              <div>
+                <h2 className="text-xl font-bold sm:text-2xl md:text-3xl">
+                  {featuredOffer.title}
+                </h2>
+                <p className="mt-1 text-sm text-primary-foreground/80 sm:text-base">
+                  {featuredOffer.description}
+                </p>
               </div>
-              <Link href="/offers" className="w-full sm:w-auto">
-                <Button variant="secondary" className="w-full sm:w-auto">View All Offers</Button>
-              </Link>
+              <div className="flex flex-col items-center gap-3 sm:flex-row sm:gap-4">
+                <div className="rounded-lg bg-primary-foreground/20 px-4 py-2">
+                  <span className="font-mono text-base font-bold sm:text-lg">
+                    {featuredOffer.code}
+                  </span>
+                </div>
+                <Link href="/offers" className="w-full sm:w-auto">
+                  <Button variant="secondary" className="w-full sm:w-auto">View All Offers</Button>
+                </Link>
+              </div>
             </div>
           </div>
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Subscription CTA */}
       <section className="py-10 sm:py-16">

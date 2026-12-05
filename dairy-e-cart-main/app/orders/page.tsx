@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import Link from "next/link"
 import { Package, Truck, CheckCircle2, Clock, MapPin, ChevronDown, ChevronUp, XCircle } from "lucide-react"
 import { Button } from "@/components/ui/button"
@@ -18,33 +18,44 @@ export default function OrdersPage() {
   const [loading, setLoading] = useState(true)
   const [expandedOrder, setExpandedOrder] = useState<string | null>(null)
 
-  useEffect(() => {
-    const fetchOrders = async () => {
-      const token = localStorage.getItem("token")
-      if (!token) {
-        setLoading(false)
-        return
-      }
-
-      try {
-        const res = await fetch(`${getApiUrl()}/orders/myorders`, {
-          headers: { Authorization: `Bearer ${token}` }
-        })
-        if (res.ok) {
-          const data = await res.json()
-          setOrders(data)
-          if (data.length > 0) setExpandedOrder(data[0]._id)
-        }
-      } catch (error) {
-        console.error("Failed to fetch orders", error)
-      }
+  const fetchOrders = useCallback(async () => {
+    const token = localStorage.getItem("token")
+    if (!token) {
       setLoading(false)
+      return
     }
 
-    if (isAuthenticated) {
-      fetchOrders()
+    try {
+      const res = await fetch(`${getApiUrl()}/orders/myorders`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
+      })
+      if (res.ok) {
+        const data = await res.json()
+        setOrders(data)
+        if (data.length > 0) setExpandedOrder((current) => current || data[0]._id)
+      }
+    } catch (error) {
+      console.error("Failed to fetch orders", error)
     }
-  }, [isAuthenticated])
+    setLoading(false)
+  }, [])
+
+  useEffect(() => {
+    if (!isAuthenticated) return
+
+    fetchOrders()
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") fetchOrders()
+    }
+    const interval = window.setInterval(refreshIfVisible, 20000)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    }
+  }, [isAuthenticated, fetchOrders])
 
   if (!isAuthenticated) {
     return (

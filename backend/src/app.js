@@ -15,6 +15,8 @@ const orderRoutes = require("./routes/orderRoutes");
 const subRoutes = require("./routes/subRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const uploadRoutes = require("./routes/uploadRoutes");
+const offerRoutes = require("./routes/offerRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
 //.........................................................
 const app = express();
 app.use(
@@ -43,6 +45,8 @@ app.use("/api/orders", orderRoutes);
 app.use("/api/subscriptions", subRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/upload", uploadRoutes);
+app.use("/api/offers", offerRoutes);
+app.use("/api/notifications", notificationRoutes);
 
 //db connection & server start.............
 const PORT = process.env.PORT || 5000;

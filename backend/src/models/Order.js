@@ -36,6 +36,27 @@ const orderSchema = new mongoose.Schema({
         required: true,
         default: 0.0
     },
+    itemsPrice: {
+        type: Number,
+        default: 0.0
+    },
+    deliveryFee: {
+        type: Number,
+        default: 0.0
+    },
+    discountAmount: {
+        type: Number,
+        default: 0.0
+    },
+    offerCode: {
+        type: String,
+        trim: true,
+        uppercase: true
+    },
+    offer: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Offer'
+    },
     
     status: {
         type: String,

@@ -1,10 +1,13 @@
 const Order = require('../models/Order');
 const Cart = require('../models/Cart');
 const User = require('../models/User');
+const Offer = require('../models/Offer');
+const { getLiveOfferQuery } = require('../utils/offerUtils');
+const { notifyAdmins } = require('../services/notificationService');
 
 const createOrder = async (req, res) => {
     try {
-        const { shippingAddress, paymentMethod } = req.body;
+        const { shippingAddress, paymentMethod, offerCode } = req.body;
 
         // 1. Cart search
         const cart = await Cart.findOne({ user: req.user._id });
@@ -12,14 +15,46 @@ const createOrder = async (req, res) => {
             return res.status(400).json({ message: "Cart khali hai" });
         }
 
-        // 2. Order Create 
-        const deliveryFee = cart.totalPrice >= 300 ? 0 : 40;
+        const itemsPrice = Number(cart.totalPrice);
+        let appliedOffer = null;
+        let discountAmount = 0;
+        const normalizedOfferCode = String(offerCode || '').trim().toUpperCase();
+
+        if (normalizedOfferCode) {
+            appliedOffer = await Offer.findOne({
+                ...getLiveOfferQuery(),
+                code: normalizedOfferCode,
+            });
+
+            if (!appliedOffer) {
+                return res.status(400).json({ message: "Offer code is invalid or has expired" });
+            }
+
+            if (itemsPrice < appliedOffer.minOrderAmount) {
+                return res.status(400).json({
+                    message: `This offer needs a minimum order of Rs.${appliedOffer.minOrderAmount}`,
+                });
+            }
+
+            discountAmount = appliedOffer.discountType === 'percentage'
+                ? Math.round((itemsPrice * appliedOffer.discountValue) / 100)
+                : Number(appliedOffer.discountValue);
+            discountAmount = Math.min(discountAmount, itemsPrice);
+        }
+
+        // 2. Order Create
+        const deliveryFee = itemsPrice >= 300 ? 0 : 40;
         const order = new Order({
             user: req.user._id,
             orderItems: cart.items,
             shippingAddress,
             paymentMethod,
-            totalPrice: cart.totalPrice + deliveryFee,
+            itemsPrice,
+            deliveryFee,
+            discountAmount,
+            offerCode: appliedOffer?.code,
+            offer: appliedOffer?._id,
+            totalPrice: Math.max(0, itemsPrice - discountAmount) + deliveryFee,
         });
 
         const createdOrder = await order.save();
@@ -31,6 +66,15 @@ const createOrder = async (req, res) => {
 
         
         await Cart.findOneAndDelete({ user: req.user._id });
+
+        notifyAdmins({
+            title: `New order ORD${createdOrder._id.toString().slice(-6).toUpperCase()}`,
+            message: `${req.user.name || 'A customer'} placed an order for Rs.${createdOrder.totalPrice}`,
+            type: 'order',
+            data: { order: createdOrder._id, url: '/admin' },
+        }).catch((notificationError) => {
+            console.error('Could not notify admins about new order', notificationError);
+        });
 
         res.status(201).json({
             message: "Order successful aur address save ho gaya!",

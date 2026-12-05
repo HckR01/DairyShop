@@ -3,6 +3,7 @@ import { Analytics } from '@vercel/analytics/next'
 import './globals.css'
 import { CartProvider } from '@/contexts/cart-context'
 import { AuthProvider } from '@/contexts/auth-context'
+import { NotificationProvider } from '@/contexts/notification-context'
 import { Header } from '@/components/header'
 import { Footer } from '@/components/footer'
 import { Toaster } from '@/components/ui/sonner'
@@ -67,12 +68,14 @@ export default function RootLayout({
         <PWARegister />
         <SplashScreen />
         <AuthProvider>
-          <CartProvider>
-            <ResponsivePwaShell header={<Header />} footer={<Footer />}>
-              {children}
-            </ResponsivePwaShell>
-            <Toaster />
-          </CartProvider>
+          <NotificationProvider>
+            <CartProvider>
+              <ResponsivePwaShell header={<Header />} footer={<Footer />}>
+                {children}
+              </ResponsivePwaShell>
+              <Toaster />
+            </CartProvider>
+          </NotificationProvider>
         </AuthProvider>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>

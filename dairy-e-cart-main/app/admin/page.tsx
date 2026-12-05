@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
-import { LayoutDashboard, ShoppingBag, PackagePlus, FileText, CheckCircle, Package, User, CalendarDays, Trash2 } from "lucide-react"
+import { LayoutDashboard, ShoppingBag, PackagePlus, FileText, CheckCircle, Package, User, CalendarDays, Trash2, Tag } from "lucide-react"
 import { useAuth } from "@/contexts/auth-context"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -44,6 +44,19 @@ interface Subscription {
   shippingAddress: { street: string; city: string; pincode: string; phone: string }
 }
 
+interface AdminOffer {
+  _id: string
+  title: string
+  description: string
+  code: string
+  discountType: "percentage" | "fixed"
+  discountValue: number
+  minOrderAmount: number
+  startsAt: string
+  endsAt: string | null
+  isActive: boolean
+}
+
 export default function AdminDashboardPage() {
   const { user, isAuthenticated } = useAuth()
   const router = useRouter()
@@ -54,6 +67,7 @@ export default function AdminDashboardPage() {
   const [orders, setOrders] = useState<Order[]>([])
   const [products, setProducts] = useState<Product[]>([])
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([])
+  const [offers, setOffers] = useState<AdminOffer[]>([])
 
   // Form State
   const [newProduct, setNewProduct] = useState({
@@ -65,6 +79,17 @@ export default function AdminDashboardPage() {
     stock: "",
     imageUrl: "https://via.placeholder.com/150",
     isSubscriptionAvailable: false
+  })
+  const [newOffer, setNewOffer] = useState({
+    title: "",
+    description: "",
+    code: "",
+    discountType: "percentage" as "percentage" | "fixed",
+    discountValue: "",
+    minOrderAmount: "0",
+    schedule: "always" as "always" | "range",
+    startsAt: "",
+    endsAt: "",
   })
 
   useEffect(() => {
@@ -120,14 +145,46 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const fetchOffers = async () => {
+    try {
+      const res = await fetch(`${getApiUrl()}/admin/offers`, {
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` },
+        cache: "no-store",
+      })
+      if (res.ok) setOffers(await res.json())
+    } catch (err) {
+      console.warn("Failed to fetch admin offers")
+    }
+  }
+
   useEffect(() => {
     if (isAuthenticated && user?.role === "admin") {
       setLoading(true)
-      Promise.all([fetchStats(), fetchOrders(), fetchProducts(), fetchSubscriptions()]).finally(() => setLoading(false))
+      Promise.all([fetchStats(), fetchOrders(), fetchProducts(), fetchSubscriptions(), fetchOffers()]).finally(() => setLoading(false))
     } else {
       setLoading(false)
     }
   }, [isAuthenticated, user])
+
+  useEffect(() => {
+    if (!isAuthenticated || user?.role !== "admin") return
+
+    const refreshIfVisible = () => {
+      if (document.visibilityState !== "visible") return
+      fetchStats()
+      fetchOrders()
+      fetchProducts()
+      fetchSubscriptions()
+      fetchOffers()
+    }
+    const interval = window.setInterval(refreshIfVisible, 20000)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    }
+  }, [isAuthenticated, user?.role])
 
   const handleUpdateOrderStatus = async (orderId: string, status: string) => {
     try {
@@ -202,6 +259,86 @@ export default function AdminDashboardPage() {
     }
   }
 
+  const handleCreateOffer = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (newOffer.schedule === "range" && (!newOffer.startsAt || !newOffer.endsAt)) {
+      toast.error("Choose both a start and end time for a scheduled offer")
+      return
+    }
+
+    try {
+      const res = await fetch(`${getApiUrl()}/admin/offers`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({
+          title: newOffer.title,
+          description: newOffer.description,
+          code: newOffer.code,
+          discountType: newOffer.discountType,
+          discountValue: Number(newOffer.discountValue),
+          minOrderAmount: Number(newOffer.minOrderAmount || 0),
+          startsAt: newOffer.schedule === "range" ? new Date(newOffer.startsAt).toISOString() : new Date().toISOString(),
+          endsAt: newOffer.schedule === "range" ? new Date(newOffer.endsAt).toISOString() : null,
+        }),
+      })
+
+      if (!res.ok) {
+        const error = await res.json()
+        toast.error(error.message || "Could not create offer")
+        return
+      }
+
+      toast.success("Offer created")
+      setNewOffer({
+        title: "",
+        description: "",
+        code: "",
+        discountType: "percentage",
+        discountValue: "",
+        minOrderAmount: "0",
+        schedule: "always",
+        startsAt: "",
+        endsAt: "",
+      })
+      fetchOffers()
+    } catch (error) {
+      toast.error("Network error while creating offer")
+    }
+  }
+
+  const handleToggleOffer = async (offer: AdminOffer) => {
+    try {
+      const res = await fetch(`${getApiUrl()}/admin/offers/${offer._id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+        body: JSON.stringify({ isActive: !offer.isActive }),
+      })
+      if (res.ok) {
+        toast.success(offer.isActive ? "Offer closed" : "Offer reopened")
+        fetchOffers()
+      } else {
+        const error = await res.json()
+        toast.error(error.message || "Could not update offer")
+      }
+    } catch (error) {
+      toast.error("Network error while updating offer")
+    }
+  }
+
+  const offerState = (offer: AdminOffer) => {
+    const now = new Date()
+    if (!offer.isActive) return "Closed"
+    if (new Date(offer.startsAt) > now) return "Scheduled"
+    if (offer.endsAt && new Date(offer.endsAt) < now) return "Expired"
+    return "Live"
+  }
+
   if (loading) return <div className="flex h-[50vh] items-center justify-center">Loading dashboard...</div>
   if (!isAuthenticated || user?.role !== "admin") return null
 
@@ -260,6 +397,14 @@ export default function AdminDashboardPage() {
             >
               <PackagePlus className="mr-2 h-4 w-4" />
               Add New Item
+            </Button>
+            <Button
+              variant={activeTab === "offers" ? "default" : "ghost"}
+              className="justify-start whitespace-nowrap"
+              onClick={() => setActiveTab("offers")}
+            >
+              <Tag className="mr-2 h-4 w-4" />
+              Offers
             </Button>
           </nav>
         </div>
@@ -497,6 +642,178 @@ export default function AdminDashboardPage() {
 
                 <Button type="submit" className="w-full">Create Product</Button>
               </form>
+            </div>
+          )}
+
+          {/* OFFERS TAB */}
+          {activeTab === "offers" && (
+            <div className="grid gap-6 xl:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
+              <Card>
+                <CardHeader>
+                  <CardTitle>Create an offer</CardTitle>
+                  <CardDescription>
+                    Choose always available or set a precise date and time range.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <form onSubmit={handleCreateOffer} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label htmlFor="offer-title">Offer title</Label>
+                      <Input
+                        id="offer-title"
+                        required
+                        value={newOffer.title}
+                        onChange={(event) => setNewOffer({ ...newOffer, title: event.target.value })}
+                        placeholder="Weekend dairy savings"
+                      />
+                    </div>
+                    <div className="space-y-2">
+                      <Label htmlFor="offer-description">Description</Label>
+                      <Input
+                        id="offer-description"
+                        required
+                        value={newOffer.description}
+                        onChange={(event) => setNewOffer({ ...newOffer, description: event.target.value })}
+                        placeholder="Save on fresh milk and paneer this weekend"
+                      />
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="offer-code">Coupon code</Label>
+                        <Input
+                          id="offer-code"
+                          required
+                          value={newOffer.code}
+                          onChange={(event) => setNewOffer({ ...newOffer, code: event.target.value.toUpperCase() })}
+                          placeholder="WEEKEND20"
+                          className="font-mono uppercase"
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label>Discount type</Label>
+                        <Select
+                          value={newOffer.discountType}
+                          onValueChange={(value: "percentage" | "fixed") => setNewOffer({ ...newOffer, discountType: value })}
+                        >
+                          <SelectTrigger><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="percentage">Percentage off</SelectItem>
+                            <SelectItem value="fixed">Fixed Rs. off</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-2">
+                        <Label htmlFor="offer-discount">
+                          {newOffer.discountType === "percentage" ? "Discount (%)" : "Discount (Rs.)"}
+                        </Label>
+                        <Input
+                          id="offer-discount"
+                          type="number"
+                          min="1"
+                          required
+                          value={newOffer.discountValue}
+                          onChange={(event) => setNewOffer({ ...newOffer, discountValue: event.target.value })}
+                        />
+                      </div>
+                      <div className="space-y-2">
+                        <Label htmlFor="offer-minimum">Minimum order (Rs.)</Label>
+                        <Input
+                          id="offer-minimum"
+                          type="number"
+                          min="0"
+                          value={newOffer.minOrderAmount}
+                          onChange={(event) => setNewOffer({ ...newOffer, minOrderAmount: event.target.value })}
+                        />
+                      </div>
+                    </div>
+                    <div className="space-y-2">
+                      <Label>Availability</Label>
+                      <Select
+                        value={newOffer.schedule}
+                        onValueChange={(value: "always" | "range") => setNewOffer({ ...newOffer, schedule: value })}
+                      >
+                        <SelectTrigger><SelectValue /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="always">Always available</SelectItem>
+                          <SelectItem value="range">Set a date and time range</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {newOffer.schedule === "range" && (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        <div className="space-y-2">
+                          <Label htmlFor="offer-start">Starts</Label>
+                          <Input
+                            id="offer-start"
+                            type="datetime-local"
+                            required
+                            value={newOffer.startsAt}
+                            onChange={(event) => setNewOffer({ ...newOffer, startsAt: event.target.value })}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="offer-end">Ends</Label>
+                          <Input
+                            id="offer-end"
+                            type="datetime-local"
+                            required
+                            value={newOffer.endsAt}
+                            onChange={(event) => setNewOffer({ ...newOffer, endsAt: event.target.value })}
+                          />
+                        </div>
+                      </div>
+                    )}
+                    <Button type="submit" className="w-full">Create offer</Button>
+                  </form>
+                </CardContent>
+              </Card>
+
+              <div className="space-y-4">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-2xl font-semibold">Offer controls</h2>
+                    <p className="text-sm text-muted-foreground">Close or reopen an offer at any time.</p>
+                  </div>
+                  <Badge variant="outline">{offers.length} total</Badge>
+                </div>
+                {offers.length === 0 ? (
+                  <Card><CardContent className="py-10 text-center text-muted-foreground">No offers created yet.</CardContent></Card>
+                ) : offers.map((offer) => {
+                  const state = offerState(offer)
+                  return (
+                    <Card key={offer._id}>
+                      <CardContent className="flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-semibold">{offer.title}</p>
+                            <Badge variant={state === "Live" ? "default" : state === "Closed" ? "destructive" : "secondary"}>{state}</Badge>
+                          </div>
+                          <p className="mt-1 text-sm text-muted-foreground">{offer.description}</p>
+                          <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+                            <span className="font-mono font-semibold text-primary">{offer.code}</span>
+                            <span>{offer.discountType === "percentage" ? `${offer.discountValue}% off` : `Rs.${offer.discountValue} off`}</span>
+                            <span>{offer.minOrderAmount > 0 ? `Min. Rs.${offer.minOrderAmount}` : "No minimum"}</span>
+                            <span>
+                              {offer.endsAt
+                                ? `${new Date(offer.startsAt).toLocaleString()} to ${new Date(offer.endsAt).toLocaleString()}`
+                                : "Always available"}
+                            </span>
+                          </div>
+                        </div>
+                        <Button
+                          type="button"
+                          variant={offer.isActive ? "destructive" : "outline"}
+                          onClick={() => handleToggleOffer(offer)}
+                        >
+                          {offer.isActive ? "Close offer" : "Reopen offer"}
+                        </Button>
+                      </CardContent>
+                    </Card>
+                  )
+                })}
+              </div>
             </div>
           )}
 

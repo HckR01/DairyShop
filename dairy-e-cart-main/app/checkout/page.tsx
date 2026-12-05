@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useRouter } from "next/navigation"
 import Image from "next/image"
 import { CreditCard, Wallet, Building2, CheckCircle2 } from "lucide-react"
@@ -15,6 +15,8 @@ import { useAuth } from "@/contexts/auth-context"
 import { toast } from "sonner"
 import { cn } from "@/lib/utils"
 import { getApiUrl } from "@/lib/api-config"
+import { useLiveOffers } from "@/hooks/use-live-offers"
+import { offerDiscountLabel } from "@/lib/offer"
 
 const paymentMethods = [
   {
@@ -51,6 +53,8 @@ export default function CheckoutPage() {
   const [loading, setLoading] = useState(false)
   const [orderPlaced, setOrderPlaced] = useState(false)
   const [orderDetails, setOrderDetails] = useState<any>(null)
+  const [offerCode, setOfferCode] = useState("")
+  const { offers } = useLiveOffers()
 
   const [address, setAddress] = useState({
     name: user?.name || "",
@@ -62,7 +66,21 @@ export default function CheckoutPage() {
   })
 
   const deliveryFee = totalPrice >= 300 ? 0 : 40
-  const finalTotal = totalPrice + deliveryFee
+  const normalizedOfferCode = offerCode.trim().toUpperCase()
+  const selectedOffer = useMemo(
+    () => offers.find((offer) => offer.code === normalizedOfferCode),
+    [offers, normalizedOfferCode],
+  )
+  const offerMeetsMinimum = !selectedOffer || totalPrice >= selectedOffer.minOrderAmount
+  const discountAmount = selectedOffer && offerMeetsMinimum
+    ? Math.min(
+        selectedOffer.discountType === "percentage"
+          ? Math.round((totalPrice * selectedOffer.discountValue) / 100)
+          : selectedOffer.discountValue,
+        totalPrice,
+      )
+    : 0
+  const finalTotal = Math.max(0, totalPrice - discountAmount) + deliveryFee
 
   const handlePlaceOrder = async () => {
     if (!address.name || !address.phone || !address.street || !address.city || !address.pincode) {
@@ -73,6 +91,16 @@ export default function CheckoutPage() {
     if (!isAuthenticated) {
       toast.error("Please login to place an order")
       router.push("/login")
+      return
+    }
+
+    if (normalizedOfferCode && !selectedOffer) {
+      toast.error("That offer code is invalid or is no longer live")
+      return
+    }
+
+    if (selectedOffer && !offerMeetsMinimum) {
+      toast.error(`This offer needs a minimum order of Rs.${selectedOffer.minOrderAmount}`)
       return
     }
 
@@ -92,7 +120,8 @@ export default function CheckoutPage() {
             pincode: address.pincode,
             phone: address.phone
           },
-          paymentMethod: paymentMethod === "card" ? "Credit Card" : (paymentMethod === "upi" ? "UPI" : "Cash on Delivery")
+          paymentMethod: paymentMethod === "card" ? "Credit Card" : (paymentMethod === "upi" ? "UPI" : "Cash on Delivery"),
+          offerCode: normalizedOfferCode || undefined,
         })
       })
 
@@ -360,6 +389,32 @@ export default function CheckoutPage() {
                 <Separator />
 
                 <div className="space-y-2">
+                  <Label htmlFor="offerCode">Offer code</Label>
+                  <Input
+                    id="offerCode"
+                    value={offerCode}
+                    onChange={(event) => setOfferCode(event.target.value.toUpperCase())}
+                    placeholder="Enter coupon code"
+                    className="font-mono uppercase"
+                  />
+                  {normalizedOfferCode && !selectedOffer && (
+                    <p className="text-xs text-destructive">This code is not active.</p>
+                  )}
+                  {selectedOffer && !offerMeetsMinimum && (
+                    <p className="text-xs text-destructive">
+                      Minimum order for this code: Rs.{selectedOffer.minOrderAmount}
+                    </p>
+                  )}
+                  {selectedOffer && offerMeetsMinimum && (
+                    <p className="text-xs text-primary">
+                      {offerDiscountLabel(selectedOffer)} applied — you save Rs.{discountAmount}
+                    </p>
+                  )}
+                </div>
+
+                <Separator />
+
+                <div className="space-y-2">
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Subtotal</span>
                     <span>Rs.{totalPrice}</span>
@@ -374,6 +429,12 @@ export default function CheckoutPage() {
                       )}
                     </span>
                   </div>
+                  {discountAmount > 0 && (
+                    <div className="flex justify-between text-sm text-primary">
+                      <span>Offer discount</span>
+                      <span>-Rs.{discountAmount}</span>
+                    </div>
+                  )}
                 </div>
 
                 <Separator />

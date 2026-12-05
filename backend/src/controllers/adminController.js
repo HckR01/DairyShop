@@ -1,6 +1,7 @@
 const Order = require('../models/Order');
 const Subscription = require('../models/Subscription');
 const User = require('../models/User');
+const { notifyUser } = require('../services/notificationService');
 
 //dashbord ke lia logic
 const getDashboardStats = async (req, res) => {
@@ -55,12 +56,19 @@ const Product = require('../models/Product');
 const updateOrderStatus = async (req, res) => {
     try {
         const order = await Order.findById(req.params.id);
+        const nextStatus = req.body.status;
+        const validStatuses = ['Pending', 'Confirmed', 'Out for Delivery', 'Delivered', 'Cancelled'];
+
+        if (!validStatuses.includes(nextStatus)) {
+            return res.status(400).json({ message: 'Invalid order status' });
+        }
 
         if (order) {
-            order.status = req.body.status || order.status;
+            const previousStatus = order.status;
+            order.status = nextStatus;
             
             // Deduct stock when the order is shipped (Out for Delivery) or Delivered
-            if ((req.body.status === 'Out for Delivery' || req.body.status === 'Delivered') && !order.isStockDeducted) {
+            if ((nextStatus === 'Out for Delivery' || nextStatus === 'Delivered') && !order.isStockDeducted) {
                 for (const item of order.orderItems) {
                     const product = await Product.findById(item.product);
                     if (product) {
@@ -71,12 +79,22 @@ const updateOrderStatus = async (req, res) => {
                 order.isStockDeducted = true;
             }
 
-            if (req.body.status === 'Delivered') {
+            if (nextStatus === 'Delivered' && previousStatus !== 'Delivered') {
                 order.isPaid = true;
                 order.deliveredAt = Date.now();
             }
 
             const updatedOrder = await order.save();
+            if (previousStatus !== nextStatus) {
+                notifyUser(updatedOrder.user, {
+                    title: 'Order status updated',
+                    message: `Your order ORD${updatedOrder._id.toString().slice(-6).toUpperCase()} is now ${nextStatus}.`,
+                    type: 'status',
+                    data: { order: updatedOrder._id, url: '/orders' },
+                }).catch((notificationError) => {
+                    console.error('Could not notify customer about order status', notificationError);
+                });
+            }
             res.json(updatedOrder);
         } else {
             res.status(404).json({ message: "Order nahi mila" });

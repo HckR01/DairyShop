@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useCart } from "@/contexts/cart-context";
 import { useAuth } from "@/contexts/auth-context";
+import { NotificationBell } from "@/components/notification-bell";
 import { cn } from "@/lib/utils";
 
 const navLinks = [
@@ -101,6 +102,8 @@ export function Header() {
               </Button>
             </Link>
           )}
+
+          <NotificationBell />
 
           <Link href="/cart">
             <Button variant="ghost" size="icon" className="relative">

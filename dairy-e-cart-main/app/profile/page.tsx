@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { useState, useEffect, useCallback } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { User, Package, MapPin, Phone, Mail, Edit2, LogOut, Calendar, CreditCard } from "lucide-react"
@@ -38,36 +38,48 @@ export default function ProfilePage() {
     }
   }, [user])
 
-  useEffect(() => {
-    const fetchProfileData = async () => {
-      const token = localStorage.getItem("token")
-      if (!token) return
+  const fetchProfileData = useCallback(async () => {
+    const token = localStorage.getItem("token")
+    if (!token) return
 
-      try {
-        const [ordersRes, subsRes] = await Promise.all([
-          fetch(`${getApiUrl()}/orders/myorders`, {
-            headers: { Authorization: `Bearer ${token}` }
-          }),
-          fetch(`${getApiUrl()}/subscriptions/my`, {
-            headers: { Authorization: `Bearer ${token}` }
-          })
-        ])
+    try {
+      const [ordersRes, subsRes] = await Promise.all([
+        fetch(`${getApiUrl()}/orders/myorders`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        }),
+        fetch(`${getApiUrl()}/subscriptions/my`, {
+          headers: { Authorization: `Bearer ${token}` },
+          cache: "no-store",
+        })
+      ])
 
-        if (ordersRes.ok) {
-          setOrders(await ordersRes.json())
-        }
-        if (subsRes.ok) {
-          setSubscriptions(await subsRes.json())
-        }
-      } catch (error) {
-        console.error("Failed to fetch profile data", error)
+      if (ordersRes.ok) {
+        setOrders(await ordersRes.json())
       }
+      if (subsRes.ok) {
+        setSubscriptions(await subsRes.json())
+      }
+    } catch (error) {
+      console.error("Failed to fetch profile data", error)
     }
+  }, [])
 
-    if (isAuthenticated) {
-      fetchProfileData()
+  useEffect(() => {
+    if (!isAuthenticated) return
+
+    fetchProfileData()
+    const refreshIfVisible = () => {
+      if (document.visibilityState === "visible") fetchProfileData()
     }
-  }, [isAuthenticated])
+    const interval = window.setInterval(refreshIfVisible, 20000)
+    document.addEventListener("visibilitychange", refreshIfVisible)
+
+    return () => {
+      window.clearInterval(interval)
+      document.removeEventListener("visibilitychange", refreshIfVisible)
+    }
+  }, [isAuthenticated, fetchProfileData])
 
   if (!isAuthenticated) {
     return (
